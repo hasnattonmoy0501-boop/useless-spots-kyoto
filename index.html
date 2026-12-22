@@ -747,9 +747,8 @@
     const map = L.map("map", { zoomControl: false }).setView([35.0116, 135.7681], 13);
     L.control.zoom({ position: "bottomright" }).addTo(map);
 
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO',
-      subdomains: "abcd",
+   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19
     }).addTo(map);
 
@@ -822,7 +821,12 @@
       const secondary = spot[currentLang === "jp" ? "en" : "jp"];
       const catInfo = categoryNames[spot.category];
 
-      document.getElementById("cardIllustration").innerHTML = getCategorySVG(spot.category);
+      const bannerEl = document.getElementById("cardIllustration");
+      if (spot.image) {
+        bannerEl.innerHTML = `<img src="${spot.image}" alt="${primary.name}" class="w-full h-full object-cover" />`;
+      } else {
+        bannerEl.innerHTML = getCategorySVG(spot.category);
+      }
       document.getElementById("cardCategoryBadge").textContent = `${spot.emoji} ${catInfo[currentLang]}`;
       document.getElementById("cardCoords").textContent = `${spot.lat.toFixed(4)}, ${spot.lng.toFixed(4)}`;
       document.getElementById("cardTitlePrimary").textContent = primary.name;
