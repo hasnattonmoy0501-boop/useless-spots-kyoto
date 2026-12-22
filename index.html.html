@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Useless Spots Map Kyoto | 京都・なにもしない場所マップ</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    :root {
+      --cream: #faf8f5;
+      --ink: #2c2a29;
+      --muted: #6e6a65;
+      --coral: #e07a5f;
+      --coral-hover: #cf694e;
+      --sage: #81b29a;
+      --sky: #6b8e9b;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: var(--cream);
+      color: var(--ink);
+      overflow: hidden;
+    }
+
+    /* Full screen interactive map behind floating UI */
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background-color: #f3f0ea;
+    }
+
+    /* Subtle warm Japanese paper tint over CartoDB Positron */
+    .leaflet-tile-pane {
+      filter: sepia(8%) saturate(88%) brightness(101%);
+    }
+
+    /* Custom Emoji Circular Map Pins */
+    .custom-emoji-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 2.5px solid #d6d1c7;
+      box-shadow: 0 6px 16px rgba(44, 42, 41, 0.14);
+      font-size: 20px;
+      cursor: pointer;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .custom-emoji-marker:hover {
+      transform: scale(1.16) translateY(-2px);
+      border-color: var(--coral);
+      box-shadow: 0 10px 22px rgba(224, 122, 95, 0.26);
+    }
+
+    .custom-emoji-marker.active {
+      transform: scale(1.2);
+      border-color: var(--coral);
+      background: #fff7f4;
+      box-shadow: 0 0 0 5px rgba(224, 122, 95, 0.22), 0 10px 24px rgba(44, 42, 41, 0.18);
+    }
+
+    /* Category-specific pastel pin borders */
+    .pin-bench { border-color: #81b29a; }
+    .pin-vending { border-color: #e09f7d; }
+    .pin-cat { border-color: #b58db6; }
+    .pin-shrine { border-color: #6b8e9b; }
+
+    /* Soft Scrollbar */
+    .soft-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .soft-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .soft-scroll::-webkit-scrollbar-thumb {
+      background: #dcd6cc;
+      border-radius: 999px;
+    }
+
+    /* Hide scrollbar for mobile horizontal filter pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Styled Leaflet Zoom Controls */
+    .leaflet-control-zoom {
+      border: none !important;
+      box-shadow: 0 4px 14px rgba(44, 42, 41, 0.12) !important;
+      border-radius: 14px !important;
+      overflow: hidden;
+      margin-bottom: 24px !important;
+      margin-right: 16px !important;
+    }
+    .leaflet-control-zoom a {
+      background: #ffffff !important;
+      color: var(--ink) !important;
+      border-bottom: 1px solid #f0ece4 !important;
+      width: 36px !important;
+      height: 36px !important;
+      line-height: 36px !important;
+      font-weight: 600 !important;
+    }
+    .leaflet-control-zoom a:hover {
+      background: #faf8f5 !important;
+      color: var(--coral) !important;
+    }
+  </style>
+</head>
+<body class="relative h-screen w-screen">
+
+  <!-- Full-Screen Interactive Map -->
+  <div id="map"></div>
+
+  <!-- Top Navigation Header -->
+  <header class="fixed top-0 left-0 right-0 z-20 px-3 pt-3 sm:px-5 sm:pt-4 pointer-events-none">
+    <div class="max-w-7xl mx-auto flex flex-col gap-2.5 pointer-events-auto">
+      <!-- Primary Bar -->
+      <div class="bg-[#FAF8F5]/95 backdrop-blur-md border border-[#e6e1d8] rounded-2xl shadow-lg px-3.5 py-2.5 sm:px-5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <!-- Brand / Title -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-[#f2ebe1] border border-[#e2d9cb] flex items-center justify-center text-xl shrink-0">
+            🪑
+          </div>
+          <div class="min-w-0">
+            <h1 id="uiTitle" class="text-sm sm:text-base font-bold text-[#2c2a29] leading-tight truncate">
+              京都・なにもしない場所マップ
+            </h1>
+            <p id="uiSubtitle" class="text-[11px] sm:text-xs text-[#6e6a65] truncate">
+              Useless Spots Map Kyoto
+            </p>
+          </div>
+        </div>
+
+        <!-- Search Input -->
+        <div class="flex-1 min-w-[160px] max-w-xs md:max-w-sm order-3 lg:order-2 w-full lg:w-auto">
+          <div class="relative">
+            <svg class="w-4 h-4 text-[#8c867f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="ベンチ・自販機・猫などを検索..."
+              class="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-[#e4dfd6] rounded-xl text-[#2c2a29] placeholder-[#9c968e] focus:outline-none focus:ring-2 focus:ring-[#e07a5f]/35 focus:border-[#e07a5f] transition"
+            />
+          </div>
+        </div>
+
+        <!-- Right Actions: About, EN|JP Toggle, Pin Button -->
+        <div class="flex items-center gap-2 order-2 lg:order-3 shrink-0">
+          <!-- About Info Button -->
+          <button
+            id="openAboutBtn"
+            class="px-2.5 py-2 sm:px-3 rounded-xl bg-white hover:bg-[#f2ebe1] border border-[#e4dfd6] text-xs font-semibold text-[#4a4743] transition cursor-pointer flex items-center gap-1"
+            title="About / このサイトについて"
+          >
+            <span>ℹ️</span>
+            <span id="uiAboutBtnText" class="hidden sm:inline">このサイトについて</span>
+          </button>
+
+          <!-- Bilingual Toggle Switch (EN | JP) -->
+          <div class="flex items-center bg-[#eee9e0] border border-[#e0d9cc] rounded-xl p-0.5 text-xs font-bold">
+            <button
+              id="langEnBtn"
+              class="px-2.5 py-1.5 rounded-lg transition cursor-pointer text-[#6e6a65] hover:text-[#2c2a29]"
+            >
+              EN
+            </button>
+            <button
+              id="langJpBtn"
+              class="px-2.5 py-1.5 rounded-lg transition cursor-pointer bg-white text-[#2c2a29] shadow-sm"
+            >
+              JP
+            </button>
+          </div>
+
+          <!-- Pin Your Spot CTA -->
+          <button
+            id="openModalTopBtn"
+            class="px-3 py-2 sm:px-4 sm:py-2 rounded-xl bg-[#e07a5f] hover:bg-[#cf694e] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>📍</span>
+            <span id="uiPinBtnTop">スポット投稿 (¥100)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Category Filter Pills -->
+      <div id="categoryFilters" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <button data-category="All" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#2c2a29] text-white shadow-sm border border-[#2c2a29] transition whitespace-nowrap cursor-pointer">
+          ✨ <span class="cat-label" data-en="All" data-jp="すべて">すべて</span>
+        </button>
+        <button data-category="Bench" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/95 text-[#4a4743] hover:bg-[#f2ebe1] shadow-sm border border-[#e4dfd6] transition whitespace-nowrap cursor-pointer">
+          🪑 <span class="cat-label" data-en="Bench" data-jp="ベンチ">ベンチ</span>
+        </button>
+        <button data-category="Vending Machine" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/95 text-[#4a4743] hover:bg-[#f2ebe1] shadow-sm border border-[#e4dfd6] transition whitespace-nowrap cursor-pointer">
+          ☕ <span class="cat-label" data-en="Vending Machine" data-jp="自販機">自販機</span>
+        </button>
+        <button data-category="Cat Spot" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/95 text-[#4a4743] hover:bg-[#f2ebe1] shadow-sm border border-[#e4dfd6] transition whitespace-nowrap cursor-pointer">
+          🐱 <span class="cat-label" data-en="Cat Spot" data-jp="猫スポット">猫スポット</span>
+        </button>
+        <button data-category="Quiet Shrine" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/95 text-[#4a4743] hover:bg-[#f2ebe1] shadow-sm border border-[#e4dfd6] transition whitespace-nowrap cursor-pointer">
+          ⛩️ <span class="cat-label" data-en="Quiet Shrine" data-jp="静かな場所">静かな場所</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Left Floating Sidebar Card (Bottom Sheet on Mobile) -->
+  <aside
+    id="spotCard"
+    class="fixed z-20 bottom-3 left-3 right-3 sm:right-auto sm:bottom-auto sm:top-[136px] sm:left-5 sm:w-[372px] max-h-[60vh] sm:max-h-[calc(100vh-160px)] bg-white/95 backdrop-blur-md border border-[#e6e1d8] rounded-3xl shadow-xl overflow-y-auto soft-scroll transition-all duration-300"
+  >
+    <!-- Pastel Illustrated Banner -->
+    <div id="cardIllustration" class="relative w-full h-36 sm:h-40 overflow-hidden bg-[#f4efe6] flex items-center justify-center">
+      <!-- Dynamic SVG Banner -->
+    </div>
+
+    <!-- Floating Close X Button -->
+    <button
+      id="closeCardBtn"
+      class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#4a4743] shadow-sm border border-[#e6e1d8] flex items-center justify-center text-sm font-bold transition cursor-pointer"
+      aria-label="Close"
+    >
+      ✕
+    </button>
+
+    <!-- Card Body -->
+    <div class="p-4 sm:p-5 flex flex-col gap-3.5">
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span id="cardCategoryBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f2ebe1] text-[#5c5750]">
+            🪑 ベンチ
+          </span>
+          <span id="cardCoords" class="text-[11px] text-[#8c867f] font-mono">
+            35.0125, 135.7717
+          </span>
+        </div>
+        <!-- Primary & Secondary Bilingual Titles -->
+        <h2 id="cardTitlePrimary" class="text-lg sm:text-xl font-bold text-[#2c2a29] leading-snug">
+          鴨川の静かな飛び石ベンチ
+        </h2>
+        <p id="cardTitleSecondary" class="text-xs text-[#6e6a65] mt-0.5 font-medium">
+          Kamo River Quiet Stepping Stones
+        </p>
+      </div>
+
+      <!-- Colorful Rounded Pill Tags -->
+      <div id="cardTags" class="flex flex-wrap gap-1.5"></div>
+
+      <!-- Review Box -->
+      <p id="cardReview" class="text-xs sm:text-sm text-[#3d3a37] leading-relaxed bg-[#FAF8F5] border border-[#eee9e0] rounded-2xl p-3.5"></p>
+
+      <!-- Visited / Like Counter Row -->
+      <div class="flex items-center justify-between gap-2 pt-0.5">
+        <button
+          id="visitedBtn"
+          class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e6f2ec] hover:bg-[#d6ebe0] text-[#2f6650] text-xs font-semibold transition active:scale-95 cursor-pointer"
+        >
+          <span>🫶</span>
+          <span id="uiVisitedLabel">行った</span>
+          <span id="cardVisitedCount" class="ml-1 px-1.5 py-0.5 rounded-full bg-white/80 text-[11px] font-bold">128</span>
+        </button>
+
+        <span id="cardCatStat" class="text-xs text-[#6e6a65] font-medium">
+          🐱 4匹目撃
+        </span>
+      </div>
+
+      <!-- Footer Action Buttons -->
+      <div class="flex items-center gap-2 pt-1">
+        <button
+          id="cardCloseAction"
+          class="px-4 py-2.5 rounded-xl bg-[#f3efe8] hover:bg-[#e8e2d7] text-[#4a4743] text-xs sm:text-sm font-semibold transition cursor-pointer"
+        >
+          閉じる
+        </button>
+        <button
+          id="cardPinBtn"
+          class="flex-1 py-2.5 rounded-xl bg-[#e07a5f] hover:bg-[#cf694e] active:scale-[0.98] text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer"
+        >
+          📍 スポット投稿 (¥100)
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Reopen Sidebar Button when closed -->
+  <button
+    id="reopenCardBtn"
+    class="hidden fixed z-20 bottom-5 left-5 px-4 py-2.5 rounded-full bg-white/95 hover:bg-white border border-[#e6e1d8] shadow-lg text-xs sm:text-sm font-semibold text-[#2c2a29] items-center gap-2 transition cursor-pointer"
+  >
+    <span>📖</span>
+    <span id="uiReopenText">スポット詳細を表示</span>
+  </button>
+
+  <!-- Bottom Center Legend (Desktop) -->
+  <div class="hidden md:flex fixed z-10 bottom-5 left-1/2 -translate-x-1/2 bg-white/90 backdrop-blur-md border border-[#e6e1d8] rounded-full shadow-md px-4 py-1.5 items-center gap-4 text-[11px] font-medium text-[#5c5750] pointer-events-none">
+    <span>🪑 <span class="cat-label" data-en="Bench" data-jp="ベンチ">ベンチ</span></span>
+    <span>☕ <span class="cat-label" data-en="Vending Machine" data-jp="自販機">自販機</span></span>
+    <span>🐱 <span class="cat-label" data-en="Cat Spot" data-jp="猫スポット">猫スポット</span></span>
+    <span>⛩️ <span class="cat-label" data-en="Quiet Shrine" data-jp="静かな場所">静かな場所</span></span>
+  </div>
+
+  <!-- About Modal (University Presentation Friendly) -->
+  <div id="aboutModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2c2a29]/45 backdrop-blur-sm">
+    <div class="bg-[#FAF8F5] border border-[#e6e1d8] rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 bg-white border-b border-[#ece7de] flex items-center justify-between">
+        <div>
+          <h3 id="aboutTitle" class="text-base font-bold text-[#2c2a29]">このサイトについて / About This Project</h3>
+          <p id="aboutSub" class="text-xs text-[#6e6a65]">大学プレゼンテーション用コンセプト紹介</p>
+        </div>
+        <button id="closeAboutBtn" class="w-8 h-8 rounded-full bg-[#f3efe8] hover:bg-[#e8e2d7] text-[#4a4743] flex items-center justify-center text-sm font-bold transition cursor-pointer">
+          ✕
+        </button>
+      </div>
+      <div class="p-6 flex flex-col gap-4 text-sm text-[#3d3a37] leading-relaxed">
+        <div class="p-4 rounded-2xl bg-white border border-[#e8e2d7]">
+          <h4 id="aboutConceptHeading" class="font-bold text-[#2c2a29] mb-1.5">
+            🌿 オーバーツーリズム vs 静かな日常の京都
+          </h4>
+          <p id="aboutConceptBody" class="text-xs sm:text-sm text-[#5c5750]">
+            一般的な観光マップは有名な寺社や行列のできる飲食店ばかりを案内します。本プロジェクト「京都・なにもしない場所マップ」は、あえて『観光価値ゼロ』だけど落ち着くベンチや自販機、路地裏の猫スポットを共有することで、京都の日常の静けさを再発見する試みです。
+          </p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-2xl bg-[#e6f2ec]/70 border border-[#cde3d7] text-[#2f6650]">
+            <p class="font-bold mb-1" id="aboutPoint1Title">🎯 ターゲット</p>
+            <p id="aboutPoint1Body">観光客・留学生・地元京都の住民（日英バイリンガル対応）</p>
+          </div>
+          <div class="p-3 rounded-2xl bg-[#e8f0f6]/70 border border-[#cfdce6] text-[#355b75]">
+            <p class="font-bold mb-1" id="aboutPoint2Title">💡 技術と運用</p>
+            <p id="aboutPoint2Body">Leaflet.js + OpenStreetMapによる軽量設計（API課金なし・無料ホスティング対応）</p>
+          </div>
+        </div>
+        <button
+          id="closeAboutBottomBtn"
+          class="mt-1 w-full py-2.5 rounded-xl bg-[#2c2a29] hover:bg-[#3f3c3a] text-white text-sm font-semibold transition cursor-pointer"
+        >
+          マップに戻る / Back to Map
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pin Your Spot Modal -->
+  <div id="pinModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#2c2a29]/45 backdrop-blur-sm">
+    <div class="bg-[#FAF8F5] border border-[#e6e1d8] rounded-3xl shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-6 py-4 bg-white border-b border-[#ece7de] flex items-center justify-between">
+        <div>
+          <h3 id="modalTitle" class="text-base font-bold text-[#2c2a29]">スポットを投稿する (¥100)</h3>
+          <p id="modalSub" class="text-xs text-[#6e6a65]">あなたの知っている「なにもしない場所」を共有</p>
+        </div>
+        <button id="closeModalBtn" class="w-8 h-8 rounded-full bg-[#f3efe8] hover:bg-[#e8e2d7] text-[#4a4743] flex items-center justify-center text-sm font-bold transition cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <!-- Submission Form -->
+      <form id="pinForm" class="p-6 flex flex-col gap-4">
+        <div>
+          <label id="lblSpotName" class="block text-xs font-semibold text-[#4a4743] mb-1">スポット名</label>
+          <input
+            id="inpSpotName"
+            type="text"
+            required
+            placeholder="例：伏見の静かな運河のベンチ"
+            class="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e2dcd2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e07a5f]/35 focus:border-[#e07a5f]"
+          />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label id="lblCategory" class="block text-xs font-semibold text-[#4a4743] mb-1">カテゴリー</label>
+            <select
+              id="inpCategory"
+              required
+              class="w-full px-3 py-2.5 text-sm bg-white border border-[#e2dcd2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e07a5f]/35 focus:border-[#e07a5f]"
+            >
+              <option value="Bench">🪑 ベンチ / Bench</option>
+              <option value="Vending Machine">☕ 自販機 / Vending Machine</option>
+              <option value="Cat Spot">🐱 猫スポット / Cat Spot</option>
+              <option value="Quiet Shrine">⛩️ 静かな場所 / Quiet Shrine</option>
+            </select>
+          </div>
+          <div>
+            <label id="lblLocation" class="block text-xs font-semibold text-[#4a4743] mb-1">位置情報 / マップリンク</label>
+            <input
+              id="inpLocation"
+              type="text"
+              required
+              placeholder="35.0116, 135.7681"
+              class="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e2dcd2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e07a5f]/35 focus:border-[#e07a5f]"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label id="lblReview" class="block text-xs font-semibold text-[#4a4743] mb-1">ひとことレビュー</label>
+          <textarea
+            id="inpReview"
+            rows="3"
+            required
+            placeholder="本当に何もないおすすめ理由を教えてください..."
+            class="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e2dcd2] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e07a5f]/35 focus:border-[#e07a5f] resize-none"
+          ></textarea>
+        </div>
+
+        <p id="modalNote" class="text-[11px] text-[#6e6a65] bg-[#f2ebe1] rounded-xl px-3 py-2">
+          ※ プレゼンテーション用デモ：送信すると確認画面が表示されます（実際の課金は発生しません）。
+        </p>
+
+        <button
+          id="modalSubmitBtn"
+          type="submit"
+          class="w-full py-3 rounded-xl bg-[#e07a5f] hover:bg-[#cf694e] text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+        >
+          投稿する（デモ送信）
+        </button>
+      </form>
+
+      <!-- Demo Confirmation State -->
+      <div id="pinSuccess" class="hidden p-8 text-center flex flex-col items-center gap-3">
+        <div class="w-14 h-14 rounded-full bg-[#e6f2ec] text-3xl flex items-center justify-center">
+          🍵
+        </div>
+        <h4 id="successTitle" class="text-lg font-bold text-[#2c2a29]">投稿ありがとうございます！</h4>
+        <p id="successBody" class="text-xs sm:text-sm text-[#6e6a65] leading-relaxed">
+          あなたの「なにもしない場所」が受け付けられました。確認後、マップに公開されます。（※デモモード）
+        </p>
+        <button
+          id="doneModalBtn"
+          class="mt-2 px-6 py-2.5 rounded-xl bg-[#2c2a29] hover:bg-[#3f3c3a] text-white text-sm font-semibold transition cursor-pointer"
+        >
+          マップに戻る
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // UI Dictionary for smooth EN | JP switching
+    const i18n = {
+      jp: {
+        title: "京都・なにもしない場所マップ",
+        subtitle: "Useless Spots Map Kyoto",
+        searchPlaceholder: "ベンチ・自販機・猫などを検索...",
+        aboutBtn: "このサイトについて",
+        pinBtn: "スポット投稿 (¥100)",
+        visited: "行った",
+        close: "閉じる",
+        reopen: "スポット詳細を表示",
+        catsSpotted: (n) => `🐱 ${n}匹目撃`,
+        aboutTitle: "このサイトについて",
+        aboutSub: "大学プレゼンテーション用コンセプト紹介",
+        aboutConceptHeading: "🌿 オーバーツーリズム vs 静かな日常の京都",
+        aboutConceptBody: "一般的な観光マップは有名な寺社や行列のできる飲食店ばかりを案内します。本プロジェクト「京都・なにもしない場所マップ」は、あえて『観光価値ゼロ』だけど落ち着くベンチや自販機、路地裏の猫スポットを共有することで、京都の日常の静けさを再発見する試みです。",
+        aboutPoint1Title: "🎯 ターゲット",
+        aboutPoint1Body: "観光客・留学生・地元京都の住民（日英バイリンガル対応）",
+        aboutPoint2Title: "💡 技術と運用",
+        aboutPoint2Body: "Leaflet.js + OpenStreetMapによる軽量設計（API課金なし・無料ホスティング対応）",
+        aboutClose: "マップに戻る",
+        modalTitle: "スポットを投稿する (¥100)",
+        modalSub: "あなたの知っている「なにもしない場所」を共有",
+        lblSpotName: "スポット名",
+        phSpotName: "例：伏見の静かな運河のベンチ",
+        lblCategory: "カテゴリー",
+        lblLocation: "位置情報 / マップリンク",
+        lblReview: "ひとことレビュー",
+        phReview: "本当に何もないおすすめ理由を教えてください...",
+        modalNote: "※ プレゼンテーション用デモ：送信すると確認画面が表示されます（実際の課金は発生しません）。",
+        modalSubmit: "投稿する（デモ送信）",
+        successTitle: "投稿ありがとうございます！",
+        successBody: "あなたの「なにもしない場所」が受け付けられました。確認後、マップに公開されます。（※デモモード）",
+        doneBtn: "マップに戻る"
+      },
+      en: {
+        title: "Useless Spots Map Kyoto",
+        subtitle: "京都・なにもしない場所マップ",
+        searchPlaceholder: "Search benches, coffee, cats...",
+        aboutBtn: "About",
+        pinBtn: "Pin Your Spot (¥100)",
+        visited: "Visited",
+        close: "Close",
+        reopen: "Show Spot Details",
+        catsSpotted: (n) => `🐱 ${n} cats spotted`,
+        aboutTitle: "About This Project",
+        aboutSub: "University Presentation Concept Overview",
+        aboutConceptHeading: "🌿 Over-tourism vs Quiet Everyday Kyoto",
+        aboutConceptBody: "Typical tourist maps only highlight crowded shrines and popular restaurants. 'Useless Spots Map Kyoto' flips this idea by celebrating quiet benches, solitary vending machines, and sleepy cat alleys—inviting both visitors and locals to rediscover peaceful, everyday Kyoto.",
+        aboutPoint1Title: "🎯 Target Audience",
+        aboutPoint1Body: "International visitors, students, and Kyoto locals (Bilingual EN/JP)",
+        aboutPoint2Title: "💡 Lightweight Tech",
+        aboutPoint2Body: "Built with Leaflet.js + OpenStreetMap (Zero API costs, easy free hosting)",
+        aboutClose: "Back to Map",
+        modalTitle: "Pin Your Spot (¥100)",
+        modalSub: "Share a peaceful, useless corner in Kyoto",
+        lblSpotName: "Spot Name",
+        phSpotName: "e.g., Fushimi Quiet Canal Bench",
+        lblCategory: "Category",
+        lblLocation: "Location / Map Link",
+        lblReview: "Short Funny Review",
+        phReview: "Why is there absolutely nothing to do here?",
+        modalNote: "※ Presentation Demo: Submitting shows a confirmation screen (no real payment is processed).",
+        modalSubmit: "Submit Spot (Demo)",
+        successTitle: "Thank you! Arigatou!",
+        successBody: "Your useless spot has been received for review before going live on the map. (Demo Mode)",
+        doneBtn: "Back to Map"
+      }
+    };
+
+    // Category label mapping
+    const categoryNames = {
+      "Bench": { en: "Bench", jp: "ベンチ", pinClass: "pin-bench" },
+      "Vending Machine": { en: "Vending Machine", jp: "自販機", pinClass: "pin-vending" },
+      "Cat Spot": { en: "Cat Spot", jp: "猫スポット", pinClass: "pin-cat" },
+      "Quiet Shrine": { en: "Quiet Shrine", jp: "静かな場所", pinClass: "pin-shrine" }
+    };
+
+    // Pre-loaded Bilingual Spots Data
+    const spotsData = [
+      {
+        id: 1,
+        lat: 35.0125,
+        lng: 135.7717,
+        category: "Bench",
+        emoji: "🪑",
+        en: {
+          name: "Kamo River Quiet Stepping Stones",
+          tags: ["Zero Tourists", "10/10 Water Sound", "Uselessness: 97%"],
+          review: "Nothing to do here except listen to the river and stare at turtles. Best place to lose 40 minutes with a konbini onigiri."
+        },
+        jp: {
+          name: "鴨川の静かな飛び石ベンチ",
+          tags: ["観光客ゼロ", "川の音10/10", "無駄度: 97%"],
+          review: "川の音を聞いて亀を眺める以外に本当に何もすることがない場所。コンビニのおにぎりを持って40分ぼーっとするのに最適。"
+        },
+        visited: 128,
+        cats: 4
+      },
+      {
+        id: 2,
+        lat: 35.0072,
+        lng: 135.7708,
+        category: "Vending Machine",
+        emoji: "☕",
+        en: {
+          name: "Takase Canal Solitary Bench",
+          tags: ["Great for Canned Coffee", "Shady Trees", "Uselessness: 98%"],
+          review: "Grab a hot Boss Coffee from the machine next door and sit here. Zero tourists taking selfies."
+        },
+        jp: {
+          name: "高瀬川沿いのぽつんと自販機",
+          tags: ["缶コーヒー日和", "木陰あり", "無駄度: 98%"],
+          review: "隣の自販機でホットの缶コーヒーを買って座るだけ。自撮りする観光客は一人もいません。"
+        },
+        visited: 94,
+        cats: 12
+      },
+      {
+        id: 3,
+        lat: 34.9275,
+        lng: 135.7589,
+        category: "Bench",
+        emoji: "🪑",
+        en: {
+          name: "Uji River Sleepy Embankment",
+          tags: ["Endless Grass", "Afternoon Nap Spot", "Uselessness: 99%"],
+          review: "Sit on the grass and watch trains pass by. Perfect for contemplating life in Japan."
+        },
+        jp: {
+          name: "宇治川の眠たくなる土手",
+          tags: ["広大な芝生", "昼寝スポット", "無駄度: 99%"],
+          review: "芝生に座って電車が通り過ぎるのを見ているだけの場所。日本での人生について考えるのにぴったり。"
+        },
+        visited: 63,
+        cats: 2
+      },
+      {
+        id: 4,
+        lat: 34.9997,
+        lng: 135.7817,
+        category: "Cat Spot",
+        emoji: "🐱",
+        en: {
+          name: "Silent Alley Cat Spot",
+          tags: ["Occasional Stray Cat", "Zero Sightseeing", "Uselessness: 96%"],
+          review: "While tourists crowd the main street, 2-3 cats nap peacefully in this quiet alley."
+        },
+        jp: {
+          name: "静かな路地裏の猫スポット",
+          tags: ["たまに猫がいる", "観光価値ゼロ", "無駄度: 96%"],
+          review: "大通りが観光客で混み合っている間、この路地裏では2〜3匹の猫が平和に昼寝しています。"
+        },
+        visited: 215,
+        cats: 42
+      },
+      {
+        id: 5,
+        lat: 35.0481,
+        lng: 135.7626,
+        category: "Quiet Shrine",
+        emoji: "⛩️",
+        en: {
+          name: "Quiet North Gate Corner",
+          tags: ["Absolute Silence", "Fresh Air", "Uselessness: 95%"],
+          review: "No ticket needed. Just sit outside under the trees and listen to the birds for free."
+        },
+        jp: {
+          name: "植物園北門の静かな隅っこ",
+          tags: ["完全な静寂", "空気おいしい", "無駄度: 95%"],
+          review: "入場券はいりません。外の門の木陰に座って、無料で鳥の声を聞くだけの場所です。"
+        },
+        visited: 41,
+        cats: 7
+      }
+    ];
+
+    const tagColors = [
+      "bg-[#e6f2ec] text-[#2f6650]", // muted sage
+      "bg-[#e8f0f6] text-[#355b75]", // calm sky blue
+      "bg-[#f5ebf5] text-[#6d426d]"  // soft pastel plum
+    ];
+
+    // Minimalist SVG Banner Illustrations
+    function getCategorySVG(category) {
+      if (category === "Bench") {
+        return `
+          <svg viewBox="0 0 400 160" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
+            <rect width="400" height="160" fill="#e9f1ee"/>
+            <circle cx="320" cy="42" r="24" fill="#fbe8c8"/>
+            <path d="M0 105 Q100 85 200 108 T400 98 L400 160 L0 160 Z" fill="#b7d3c6"/>
+            <path d="M0 128 Q120 112 240 132 T400 122 L400 160 L0 160 Z" fill="#89b0a1"/>
+            <rect x="135" y="96" width="130" height="10" rx="4" fill="#9c6f44"/>
+            <rect x="135" y="110" width="130" height="8" rx="3" fill="#855a34"/>
+            <rect x="150" y="118" width="8" height="22" fill="#5e432b"/>
+            <rect x="242" y="118" width="8" height="22" fill="#5e432b"/>
+            <text x="20" y="144" font-size="11" fill="#3b5e50" font-weight="600" opacity="0.8">BENCH • ベンチ</text>
+          </svg>
+        `;
+      }
+      if (category === "Vending Machine") {
+        return `
+          <svg viewBox="0 0 400 160" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
+            <rect width="400" height="160" fill="#f6efe8"/>
+            <circle cx="80" cy="44" r="22" fill="#f4d8c1"/>
+            <rect x="0" y="128" width="400" height="32" fill="#dfd4c6"/>
+            <rect x="160" y="30" width="80" height="105" rx="8" fill="#e07a5f"/>
+            <rect x="170" y="42" width="60" height="44" rx="4" fill="#ffffff"/>
+            <rect x="176" y="48" width="10" height="14" rx="2" fill="#81b29a"/>
+            <rect x="192" y="48" width="10" height="14" rx="2" fill="#6b8e9b"/>
+            <rect x="208" y="48" width="10" height="14" rx="2" fill="#f2cc8f"/>
+            <rect x="176" y="68" width="10" height="12" rx="2" fill="#3d405b"/>
+            <rect x="192" y="68" width="10" height="12" rx="2" fill="#e07a5f"/>
+            <rect x="208" y="68" width="10" height="12" rx="2" fill="#81b29a"/>
+            <rect x="172" y="102" width="56" height="18" rx="4" fill="#2c2a29" opacity="0.8"/>
+            <text x="20" y="146" font-size="11" fill="#7c5642" font-weight="600" opacity="0.8">VENDING • 自販機</text>
+          </svg>
+        `;
+      }
+      if (category === "Cat Spot") {
+        return `
+          <svg viewBox="0 0 400 160" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
+            <rect width="400" height="160" fill="#f4edf2"/>
+            <circle cx="310" cy="40" r="20" fill="#fff3d6"/>
+            <rect x="0" y="120" width="400" height="40" fill="#e2d5dc"/>
+            <ellipse cx="205" cy="112" rx="44" ry="20" fill="#5e5466"/>
+            <circle cx="170" cy="100" r="15" fill="#5e5466"/>
+            <polygon points="158,92 162,78 172,88" fill="#5e5466"/>
+            <polygon points="172,88 182,78 184,92" fill="#5e5466"/>
+            <path d="M242 114 Q268 110 264 92" stroke="#5e5466" stroke-width="6" stroke-linecap="round" fill="none"/>
+            <text x="20" y="144" font-size="11" fill="#5e5466" font-weight="600" opacity="0.85">CAT SPOT • 猫スポット</text>
+          </svg>
+        `;
+      }
+      return `
+        <svg viewBox="0 0 400 160" class="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
+          <rect width="400" height="160" fill="#ebf0f2"/>
+          <circle cx="110" cy="42" r="24" fill="#fbe4d8"/>
+          <path d="M0 120 Q130 96 260 120 T400 110 L400 160 L0 160 Z" fill="#c7d6d9"/>
+          <rect x="168" y="64" width="10" height="62" fill="#d96b52"/>
+          <rect x="222" y="64" width="10" height="62" fill="#d96b52"/>
+          <rect x="150" y="54" width="100" height="10" rx="3" fill="#c95b42"/>
+          <rect x="158" y="74" width="84" height="7" rx="2" fill="#d96b52"/>
+          <text x="20" y="144" font-size="11" fill="#466069" font-weight="600" opacity="0.85">QUIET SHRINE • 静かな場所</text>
+        </svg>
+      `;
+    }
+
+    // App State
+    let currentLang = "jp"; // Default JP primary (with EN subtext) for university teachers
+    let activeCategory = "All";
+    let searchQuery = "";
+    let activeSpotId = spotsData[0].id;
+    let likedSpotIds = new Set();
+    let markersMap = {};
+
+    // Initialize Leaflet Map centered on Kyoto
+    const map = L.map("map", { zoomControl: false }).setView([35.0116, 135.7681], 13);
+    L.control.zoom({ position: "bottomright" }).addTo(map);
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; CARTO',
+      subdomains: "abcd",
+      maxZoom: 19
+    }).addTo(map);
+
+    // Apply Language to all static UI elements
+    function applyLanguage(lang) {
+      currentLang = lang;
+      const t = i18n[lang];
+
+      document.getElementById("uiTitle").textContent = t.title;
+      document.getElementById("uiSubtitle").textContent = t.subtitle;
+      document.getElementById("searchInput").placeholder = t.searchPlaceholder;
+      document.getElementById("uiAboutBtnText").textContent = t.aboutBtn;
+      document.getElementById("uiPinBtnTop").textContent = t.pinBtn;
+      document.getElementById("uiVisitedLabel").textContent = t.visited;
+      document.getElementById("cardCloseAction").textContent = t.close;
+      document.getElementById("cardPinBtn").textContent = `📍 ${t.pinBtn}`;
+      document.getElementById("uiReopenText").textContent = t.reopen;
+
+      // About Modal
+      document.getElementById("aboutTitle").textContent = t.aboutTitle;
+      document.getElementById("aboutSub").textContent = t.aboutSub;
+      document.getElementById("aboutConceptHeading").textContent = t.aboutConceptHeading;
+      document.getElementById("aboutConceptBody").textContent = t.aboutConceptBody;
+      document.getElementById("aboutPoint1Title").textContent = t.aboutPoint1Title;
+      document.getElementById("aboutPoint1Body").textContent = t.aboutPoint1Body;
+      document.getElementById("aboutPoint2Title").textContent = t.aboutPoint2Title;
+      document.getElementById("aboutPoint2Body").textContent = t.aboutPoint2Body;
+      document.getElementById("closeAboutBottomBtn").textContent = t.aboutClose;
+
+      // Pin Modal
+      document.getElementById("modalTitle").textContent = t.modalTitle;
+      document.getElementById("modalSub").textContent = t.modalSub;
+      document.getElementById("lblSpotName").textContent = t.lblSpotName;
+      document.getElementById("inpSpotName").placeholder = t.phSpotName;
+      document.getElementById("lblCategory").textContent = t.lblCategory;
+      document.getElementById("lblLocation").textContent = t.lblLocation;
+      document.getElementById("lblReview").textContent = t.lblReview;
+      document.getElementById("inpReview").placeholder = t.phReview;
+      document.getElementById("modalNote").textContent = t.modalNote;
+      document.getElementById("modalSubmitBtn").textContent = t.modalSubmit;
+      document.getElementById("successTitle").textContent = t.successTitle;
+      document.getElementById("successBody").textContent = t.successBody;
+      document.getElementById("doneModalBtn").textContent = t.doneBtn;
+
+      // Update Category Pills & Legend
+      document.querySelectorAll(".cat-label").forEach(el => {
+        el.textContent = el.dataset[lang];
+      });
+
+      // Toggle Switch Visual Style
+      const enBtn = document.getElementById("langEnBtn");
+      const jpBtn = document.getElementById("langJpBtn");
+      if (lang === "en") {
+        enBtn.className = "px-2.5 py-1.5 rounded-lg transition cursor-pointer bg-white text-[#2c2a29] shadow-sm";
+        jpBtn.className = "px-2.5 py-1.5 rounded-lg transition cursor-pointer text-[#6e6a65] hover:text-[#2c2a29]";
+      } else {
+        jpBtn.className = "px-2.5 py-1.5 rounded-lg transition cursor-pointer bg-white text-[#2c2a29] shadow-sm";
+        enBtn.className = "px-2.5 py-1.5 rounded-lg transition cursor-pointer text-[#6e6a65] hover:text-[#2c2a29]";
+      }
+
+      // Re-render current spot card & markers
+      const activeSpot = spotsData.find(s => s.id === activeSpotId) || spotsData[0];
+      updateSpotCard(activeSpot);
+      renderMarkers();
+    }
+
+    // Update Floating Sidebar Card Content
+    function updateSpotCard(spot) {
+      const primary = spot[currentLang];
+      const secondary = spot[currentLang === "jp" ? "en" : "jp"];
+      const catInfo = categoryNames[spot.category];
+
+      document.getElementById("cardIllustration").innerHTML = getCategorySVG(spot.category);
+      document.getElementById("cardCategoryBadge").textContent = `${spot.emoji} ${catInfo[currentLang]}`;
+      document.getElementById("cardCoords").textContent = `${spot.lat.toFixed(4)}, ${spot.lng.toFixed(4)}`;
+      document.getElementById("cardTitlePrimary").textContent = primary.name;
+      document.getElementById("cardTitleSecondary").textContent = secondary.name;
+      document.getElementById("cardReview").textContent = `"${primary.review}"`;
+      document.getElementById("cardVisitedCount").textContent = spot.visited;
+      document.getElementById("cardCatStat").textContent = i18n[currentLang].catsSpotted(spot.cats);
+
+      document.getElementById("cardTags").innerHTML = primary.tags
+        .map((tag, idx) => `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${tagColors[idx % tagColors.length]}">${tag}</span>`)
+        .join("");
+
+      const visitedBtn = document.getElementById("visitedBtn");
+      if (likedSpotIds.has(spot.id)) {
+        visitedBtn.className = "flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#81b29a] text-white text-xs font-semibold transition active:scale-95 cursor-pointer shadow-sm";
+      } else {
+        visitedBtn.className = "flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e6f2ec] hover:bg-[#d6ebe0] text-[#2f6650] text-xs font-semibold transition active:scale-95 cursor-pointer";
+      }
+    }
+
+    function selectSpot(spot, flyToSpot = true) {
+      activeSpotId = spot.id;
+      updateSpotCard(spot);
+
+      document.getElementById("spotCard").classList.remove("hidden");
+      document.getElementById("reopenCardBtn").classList.add("hidden");
+      document.getElementById("reopenCardBtn").classList.remove("flex");
+
+      Object.entries(markersMap).forEach(([id, markerObj]) => {
+        const el = markerObj.getElement();
+        if (el) {
+          const pin = el.querySelector(".custom-emoji-marker");
+          if (pin) pin.classList.toggle("active", Number(id) === spot.id);
+        }
+      });
+
+      if (flyToSpot) {
+        map.flyTo([spot.lat, spot.lng], 14, { duration: 0.65 });
+      }
+    }
+
+    // Render Map Pins
+    function renderMarkers() {
+      Object.values(markersMap).forEach(m => map.removeLayer(m));
+      markersMap = {};
+
+      const q = searchQuery.toLowerCase();
+      const filtered = spotsData.filter(spot => {
+        const matchCategory = activeCategory === "All" || spot.category === activeCategory;
+        const matchSearch =
+          !q ||
+          spot.en.name.toLowerCase().includes(q) ||
+          spot.jp.name.toLowerCase().includes(q) ||
+          spot.en.tags.some(t => t.toLowerCase().includes(q)) ||
+          spot.jp.tags.some(t => t.toLowerCase().includes(q)) ||
+          spot.en.review.toLowerCase().includes(q) ||
+          spot.jp.review.toLowerCase().includes(q);
+        return matchCategory && matchSearch;
+      });
+
+      filtered.forEach(spot => {
+        const isActive = spot.id === activeSpotId ? "active" : "";
+        const pinClass = categoryNames[spot.category].pinClass;
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="custom-emoji-marker ${pinClass} ${isActive}" title="${spot[currentLang].name}">${spot.emoji}</div>`,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22]
+        });
+
+        const marker = L.marker([spot.lat, spot.lng], { icon })
+          .addTo(map)
+          .on("click", () => selectSpot(spot, true));
+
+        markersMap[spot.id] = marker;
+      });
+    }
+
+    // Event Listeners
+    document.getElementById("langEnBtn").addEventListener("click", () => applyLanguage("en"));
+    document.getElementById("langJpBtn").addEventListener("click", () => applyLanguage("jp"));
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchQuery = e.target.value.trim();
+      renderMarkers();
+    });
+
+    document.querySelectorAll(".filter-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeCategory = btn.dataset.category;
+        document.querySelectorAll(".filter-pill").forEach(p => {
+          p.className = "filter-pill px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/95 text-[#4a4743] hover:bg-[#f2ebe1] shadow-sm border border-[#e4dfd6] transition whitespace-nowrap cursor-pointer";
+        });
+        btn.className = "filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#2c2a29] text-white shadow-sm border border-[#2c2a29] transition whitespace-nowrap cursor-pointer";
+        renderMarkers();
+      });
+    });
+
+    // Visited / Like Toggle Button
+    document.getElementById("visitedBtn").addEventListener("click", () => {
+      const spot = spotsData.find(s => s.id === activeSpotId);
+      if (!spot) return;
+      if (likedSpotIds.has(spot.id)) {
+        likedSpotIds.delete(spot.id);
+        spot.visited -= 1;
+      } else {
+        likedSpotIds.add(spot.id);
+        spot.visited += 1;
+      }
+      updateSpotCard(spot);
+    });
+
+    // Sidebar Close / Reopen
+    function closeCard() {
+      document.getElementById("spotCard").classList.add("hidden");
+      document.getElementById("reopenCardBtn").classList.remove("hidden");
+      document.getElementById("reopenCardBtn").classList.add("flex");
+    }
+    document.getElementById("closeCardBtn").addEventListener("click", closeCard);
+    document.getElementById("cardCloseAction").addEventListener("click", closeCard);
+    document.getElementById("reopenCardBtn").addEventListener("click", () => {
+      const spot = spotsData.find(s => s.id === activeSpotId) || spotsData[0];
+      selectSpot(spot, false);
+    });
+
+    // About Modal
+    const aboutModal = document.getElementById("aboutModal");
+    document.getElementById("openAboutBtn").addEventListener("click", () => aboutModal.classList.remove("hidden"));
+    document.getElementById("closeAboutBtn").addEventListener("click", () => aboutModal.classList.add("hidden"));
+    document.getElementById("closeAboutBottomBtn").addEventListener("click", () => aboutModal.classList.add("hidden"));
+    aboutModal.addEventListener("click", (e) => {
+      if (e.target === aboutModal) aboutModal.classList.add("hidden");
+    });
+
+    // Pin Your Spot Modal
+    const pinModal = document.getElementById("pinModal");
+    const pinForm = document.getElementById("pinForm");
+    const pinSuccess = document.getElementById("pinSuccess");
+
+    function openPinModal() {
+      pinForm.classList.remove("hidden");
+      pinSuccess.classList.add("hidden");
+      pinForm.reset();
+      pinModal.classList.remove("hidden");
+    }
+    function closePinModal() {
+      pinModal.classList.add("hidden");
+    }
+
+    document.getElementById("openModalTopBtn").addEventListener("click", openPinModal);
+    document.getElementById("cardPinBtn").addEventListener("click", openPinModal);
+    document.getElementById("closeModalBtn").addEventListener("click", closePinModal);
+    document.getElementById("doneModalBtn").addEventListener("click", closePinModal);
+    pinModal.addEventListener("click", (e) => {
+      if (e.target === pinModal) closePinModal();
+    });
+
+    pinForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      pinForm.classList.add("hidden");
+      pinSuccess.classList.remove("hidden");
+    });
+
+    // Initial Boot
+    applyLanguage("jp");
+    selectSpot(spotsData[0], false);
+  </script>
+</body>
+</html>
