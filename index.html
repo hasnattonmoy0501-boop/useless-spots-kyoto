@@ -290,6 +290,17 @@
           🐱 4匹目撃
         </span>
       </div>
+      <!-- Google Maps Directions Button -->
+      <a
+        id="googleMapsBtn"
+        href="#"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="w-full py-2 px-3 rounded-xl bg-[#e8f0f6] hover:bg-[#d7e5f0] text-[#355b75] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+      >
+        <span>🗺️</span>
+        <span id="uiMapsBtnLabel">Googleマップで見る / Directions</span>
+      </a>
 
       <!-- Footer Action Buttons -->
       <div class="flex items-center gap-2 pt-1">
@@ -469,6 +480,7 @@
     // UI Dictionary for smooth EN | JP switching
     const i18n = {
       jp: {
+        mapsBtn: "Googleマップで見る",
         title: "京都・なにもしない場所マップ",
         subtitle: "Useless Spots Map Kyoto",
         searchPlaceholder: "ベンチ・自販機・猫などを検索...",
@@ -502,6 +514,7 @@
         doneBtn: "マップに戻る"
       },
       en: {
+        mapsBtn: "Open in Google Maps",
         title: "Useless Spots Map Kyoto",
         subtitle: "京都・なにもしない場所マップ",
         searchPlaceholder: "Search benches, coffee, cats...",
@@ -773,6 +786,7 @@
       document.getElementById("cardCloseAction").textContent = t.close;
       document.getElementById("cardPinBtn").textContent = `📍 ${t.pinBtn}`;
       document.getElementById("uiReopenText").textContent = t.reopen;
+      document.getElementById("uiMapsBtnLabel").textContent = t.mapsBtn;
 
       // About Modal
       document.getElementById("aboutTitle").textContent = t.aboutTitle;
@@ -841,6 +855,7 @@
       document.getElementById("cardReview").textContent = `"${primary.review}"`;
       document.getElementById("cardVisitedCount").textContent = spot.visited;
       document.getElementById("cardCatStat").textContent = i18n[currentLang].catsSpotted(spot.cats);
+      document.getElementById("googleMapsBtn").href = `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
 
       document.getElementById("cardTags").innerHTML = primary.tags
         .map((tag, idx) => `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${tagColors[idx % tagColors.length]}">${tag}</span>`)
